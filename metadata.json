@@ -1,0 +1,6 @@
+{
+  "name": "Mutqin",
+  "description": "Aplikasi PWA pencatat riwayat murojaah dan hafalan Al-Qur'an minimalis ala Wahy dengan sinkronisasi cloud Google, target mingguan, pengingat harian, dan statistik pencapaian.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

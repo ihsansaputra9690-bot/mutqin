@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Isolated PII profile details for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "User avatar URL.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "MutqinWorkspace": {
+      "title": "MutqinWorkspace",
+      "description": "User preferences, separate reminder settings, weekly target mode, and memorized Quran progress.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "mushaf", "dark", "emerald"],
+          "description": "Selected visual theme."
+        },
+        "weeklyTargetMode": {
+          "type": "string",
+          "enum": ["one_surah", "two_pages"],
+          "description": "Weekly addition target mode: 1 surah per week or 2 pages per week."
+        },
+        "murojaahReminderEnabled": {
+          "type": "boolean",
+          "description": "Whether daily Murojaah reminder is active."
+        },
+        "murojaahReminderTime": {
+          "type": "string",
+          "description": "Daily Murojaah reminder time in HH:MM format.",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "hafalanReminderEnabled": {
+          "type": "boolean",
+          "description": "Whether daily Hafalan Baru reminder is active."
+        },
+        "hafalanReminderTime": {
+          "type": "string",
+          "description": "Daily Hafalan Baru reminder time in HH:MM format.",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "memorizedSurahIds": {
+          "type": "array",
+          "description": "Bounded list of memorized Surah IDs (1..114)."
+        },
+        "memorizedJuzIds": {
+          "type": "array",
+          "description": "Bounded list of memorized Juz IDs (1..30)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "theme",
+        "weeklyTargetMode",
+        "murojaahReminderEnabled",
+        "murojaahReminderTime",
+        "hafalanReminderEnabled",
+        "hafalanReminderTime",
+        "memorizedSurahIds",
+        "memorizedJuzIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SessionLog": {
+      "title": "SessionLog",
+      "description": "A single Murojaah or Hafalan Baru entry logged by the user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["murojaah", "hafalan_baru"],
+          "description": "Session category: murojaah or hafalan_baru."
+        },
+        "surahId": {
+          "type": "integer",
+          "description": "Surah number from 1 to 114."
+        },
+        "surahName": {
+          "type": "string",
+          "description": "Latin name of the Surah.",
+          "maxLength": 60
+        },
+        "juzNumber": {
+          "type": "integer",
+          "description": "Juz number from 1 to 30."
+        },
+        "ayahFrom": {
+          "type": "integer",
+          "description": "Starting ayah number."
+        },
+        "ayahTo": {
+          "type": "integer",
+          "description": "Ending ayah number."
+        },
+        "pagesCount": {
+          "type": "number",
+          "description": "Number of Mushaf pages recited or memorized."
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["mutqin", "lancar", "perlu_ulang"],
+          "description": "Fluency self-assessment."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date YYYY-MM-DD.",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional short note about the session.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "type",
+        "surahId",
+        "surahName",
+        "juzNumber",
+        "ayahFrom",
+        "ayahTo",
+        "pagesCount",
+        "quality",
+        "dateKey",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/MutqinWorkspace"
+      },
+      "description": "Owner-scoped Mutqin workspace preferences, reminders, and memorized progress."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/PrivateUserInfo"
+      },
+      "description": "Owner-only isolated PII document (docId == 'info')."
+    },
+    "/users/{userId}/logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/SessionLog"
+      },
+      "description": "Owner-scoped Murojaah and Hafalan Baru session log entries."
+    }
+  }
+}

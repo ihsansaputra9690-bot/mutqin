@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2EFE9;
+  --text-primary: #161B18;
+  --text-secondary: #5B655E;
+  --border-hairline: rgba(22, 27, 24, 0.09);
+  --accent: #146C43;
+  --accent-soft: rgba(20, 108, 67, 0.1);
+  --accent-ink: #FFFFFF;
+  --accent-warm: #B47B2B;
+  --accent-warm-soft: rgba(180, 123, 43, 0.12);
+  --danger: #B91C1C;
+}
+
+[data-theme="mushaf"] {
+  --bg-canvas: #F5EBD0;
+  --bg-surface: #FBF4DF;
+  --bg-subtle: #ECDFBD;
+  --text-primary: #2B2113;
+  --text-secondary: #68563C;
+  --border-hairline: rgba(43, 33, 19, 0.13);
+  --accent: #8C5319;
+  --accent-soft: rgba(140, 83, 25, 0.12);
+  --accent-ink: #FBF4DF;
+  --accent-warm: #1E6B47;
+  --accent-warm-soft: rgba(30, 107, 71, 0.12);
+  --danger: #A62626;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #101214;
+  --bg-surface: #171A1D;
+  --bg-subtle: #21262A;
+  --text-primary: #ECEFEF;
+  --text-secondary: #9CA4A8;
+  --border-hairline: rgba(236, 239, 239, 0.11);
+  --accent: #34B379;
+  --accent-soft: rgba(52, 179, 121, 0.14);
+  --accent-ink: #0B1510;
+  --accent-warm: #E0A952;
+  --accent-warm-soft: rgba(224, 169, 82, 0.14);
+  --danger: #F87171;
+}
+
+[data-theme="emerald"] {
+  --bg-canvas: #071713;
+  --bg-surface: #0C221C;
+  --bg-subtle: #123028;
+  --text-primary: #EAF4F0;
+  --text-secondary: #95B6AA;
+  --border-hairline: rgba(167, 224, 202, 0.13);
+  --accent: #4CD39D;
+  --accent-soft: rgba(76, 211, 157, 0.14);
+  --accent-ink: #051410;
+  --accent-warm: #E3B65B;
+  --accent-warm-soft: rgba(227, 182, 91, 0.15);
+  --danger: #FCA5A5;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.font-arabic {
+  font-family: 'Amiri', serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
