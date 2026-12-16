@@ -3,6 +3,7 @@ import {
   handleRecitationCheck,
   readJsonBody,
   sendJson,
+  writeNdjsonStream,
 } from '../../lib/mutqinAiHandlers.js';
 
 export const config = {
@@ -26,6 +27,11 @@ export default async function handler(
 
   try {
     const body = await readJsonBody(req);
+    const accept = String(req.headers.accept ?? '');
+    if (accept.includes('application/x-ndjson')) {
+      await writeNdjsonStream(res, () => handleRecitationCheck(body));
+      return;
+    }
     const result = await handleRecitationCheck(body);
     sendJson(res, result.status, result.data);
   } catch (err) {

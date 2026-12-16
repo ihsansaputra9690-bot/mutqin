@@ -5,6 +5,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   handleMutasyabihatAnalyze,
   handleRecitationCheck,
+  writeNdjsonStream,
 } from './lib/mutqinAiHandlers.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -23,11 +24,21 @@ async function startServer() {
   });
 
   app.post('/api/recitation/check', async (req, res) => {
+    const accept = String(req.headers.accept ?? '');
+    if (accept.includes('application/x-ndjson')) {
+      await writeNdjsonStream(res, () => handleRecitationCheck(req.body));
+      return;
+    }
     const result = await handleRecitationCheck(req.body);
     res.status(result.status).json(result.data);
   });
 
   app.post('/api/mutasyabihat/analyze', async (req, res) => {
+    const accept = String(req.headers.accept ?? '');
+    if (accept.includes('application/x-ndjson')) {
+      await writeNdjsonStream(res, () => handleMutasyabihatAnalyze(req.body));
+      return;
+    }
     const result = await handleMutasyabihatAnalyze(req.body);
     res.status(result.status).json(result.data);
   });

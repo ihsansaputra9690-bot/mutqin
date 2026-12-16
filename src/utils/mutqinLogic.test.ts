@@ -311,4 +311,37 @@ test('parseApiJsonResponse handles Vercel 404 plain text without throwing JSON s
   );
 });
 
+test('parseApiJsonResponse handles NDJSON keepalive stream success and error payloads', async () => {
+  const okStream = new Response(
+    [
+      '{"event":"pending"}',
+      '{"event":"pending"}',
+      '{"event":"result","status":200,"data":{"skorKelancaran":96,"status":"mutqin"}}',
+    ].join('\n'),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' },
+    }
+  );
+  const parsed = await parseApiJsonResponse<{ skorKelancaran: number; status: string }>(
+    okStream,
+    'Gagal.'
+  );
+  assert.equal(parsed.skorKelancaran, 96);
+  assert.equal(parsed.status, 'mutqin');
 
+  const errStream = new Response(
+    [
+      '{"event":"pending"}',
+      '{"event":"result","status":503,"data":{"error":"Layanan sibuk sementara"}}',
+    ].join('\n'),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' },
+    }
+  );
+  await assert.rejects(
+    () => parseApiJsonResponse(errStream, 'Gagal.'),
+    (err: unknown) => err instanceof Error && err.message === 'Layanan sibuk sementara'
+  );
+});

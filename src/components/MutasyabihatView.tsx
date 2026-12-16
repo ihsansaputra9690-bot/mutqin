@@ -109,7 +109,10 @@ export const MutasyabihatView: React.FC<MutasyabihatViewProps> = ({
 
       const res = await fetch('/api/mutasyabihat/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/x-ndjson, application/json',
+        },
         body: JSON.stringify({
           targetSurahId,
           targetSurahName: targetSurah.name,

@@ -2,7 +2,46 @@ export async function parseApiJsonResponse<T>(
   response: Response,
   fallbackError: string
 ): Promise<T> {
+  const contentType = response.headers.get('content-type') ?? '';
   const rawText = await response.text();
+
+  if (contentType.includes('application/x-ndjson')) {
+    const lines = rawText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    let finalResult: { event?: string; status?: number; data?: unknown } | null = null;
+
+    for (const line of lines) {
+      try {
+        const obj = JSON.parse(line) as { event?: string; status?: number; data?: unknown };
+        if (obj && obj.event === 'result') {
+          finalResult = obj;
+        }
+      } catch {
+        // Ignore partial/malformed lines
+      }
+    }
+
+    if (!finalResult) {
+      throw new Error(
+        'Waktu proses server AI habis. Coba rekam ayat yang lebih singkat lalu ulangi.'
+      );
+    }
+
+    const resultStatus = typeof finalResult.status === 'number' ? finalResult.status : 500;
+    const data = finalResult.data;
+    if (resultStatus >= 400) {
+      const errObj = data && typeof data === 'object' ? (data as { error?: unknown }) : {};
+      const msg =
+        typeof errObj.error === 'string' && errObj.error.trim()
+          ? errObj.error.trim()
+          : `${fallbackError} (HTTP ${resultStatus})`;
+      throw new Error(msg);
+    }
+    return data as T;
+  }
+
   let parsed: unknown = null;
 
   if (rawText.trim()) {

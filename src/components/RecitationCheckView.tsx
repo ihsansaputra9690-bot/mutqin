@@ -401,7 +401,10 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
 
       const response = await fetch('/api/recitation/check', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/x-ndjson, application/json',
+        },
         body: JSON.stringify({
           surahId,
           surahName: selectedSurah.name,

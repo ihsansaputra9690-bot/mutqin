@@ -27,6 +27,59 @@ export function sendJson(res: ServerResponse, status: number, payload: unknown):
   res.end(JSON.stringify(payload));
 }
 
+export async function writeNdjsonStream(
+  res: ServerResponse,
+  task: () => Promise<HandlerHttpResult>
+): Promise<void> {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.write('{"event":"pending"}\n');
+
+  const timer = setInterval(() => {
+    try {
+      if (!res.writableEnded) {
+        res.write('{"event":"pending"}\n');
+      }
+    } catch {
+      // Ignore closed stream
+    }
+  }, 3000);
+
+  try {
+    const result = await task();
+    clearInterval(timer);
+    if (!res.writableEnded) {
+      res.write(
+        `${JSON.stringify({
+          event: 'result',
+          status: result.status,
+          data: result.data,
+        })}\n`
+      );
+      res.end();
+    }
+  } catch (err) {
+    clearInterval(timer);
+    if (!res.writableEnded) {
+      res.write(
+        `${JSON.stringify({
+          event: 'result',
+          status: 500,
+          data: {
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Terjadi kesalahan saat memproses permintaan.',
+          },
+        })}\n`
+      );
+      res.end();
+    }
+  }
+}
+
 export async function readJsonBody(
   req: IncomingMessage & { body?: unknown },
   maxBytes = 16 * 1024 * 1024
@@ -128,6 +181,24 @@ export function extractGeminiError(err: unknown): { status: number; message: str
   };
 }
 
+export function parseModelJson(rawText: string): unknown {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstObj = cleaned.indexOf('{');
+    const lastObj = cleaned.lastIndexOf('}');
+    if (firstObj >= 0 && lastObj > firstObj) {
+      return JSON.parse(cleaned.slice(firstObj, lastObj + 1));
+    }
+    throw new Error('Format respons AI tidak lengkap. Silakan coba lagi.');
+  }
+}
+
 export async function handleRecitationCheck(rawBody: unknown): Promise<HandlerHttpResult> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -204,12 +275,14 @@ export async function handleRecitationCheck(rawBody: unknown): Promise<HandlerHt
     `Periksa bacaan Al-Qur'an pengguna untuk QS. ${surahName} (Surat ke-${surahId}), Ayat ${ayahFrom} sampai ${ayahTo}.`,
     referenceText ? `Teks referensi mushaf:\n${referenceText}` : '',
     transcriptInput
-      ? `Teks/transkrip bacaan yang dimasukkan pengguna:\n${transcriptInput}`
-      : 'Analisis audio bacaan yang dilampirkan kata demi kata dan huruf demi huruf secara teliti.',
-    "Bandingkan bacaan pengguna dengan teks mushaf Al-Qur'an yang sahih (riwayat Hafs 'an 'Ashim).",
-    'Identifikasi seluruh kesalahan: penggantian lafaz/kata, kesalahan harakat (fathah/kasrah/dhammah/sukun), ayat/kata yang terlewat atau tertambah, ketertukaran dengan ayat mutasyabihat di surat lain, atau kesalahan panjang mad/tajwid yang jelas terdengar.',
-    'Jika bacaan sudah benar dan lancar tanpa kesalahan berarti, beri skor tinggi (90-100) dan daftarKesalahan kosong.',
-    'Gunakan bahasa Indonesia yang santun, jelas, dan membangun untuk catatan dan ringkasan.',
+      ? `Teks/transkrip bacaan pengguna:\n${transcriptInput}`
+      : 'Dengarkan dan analisis audio bacaan yang dilampirkan kata demi kata dan harakatnya.',
+    "Bandingkan dengan mushaf Utsmani (Hafs 'an 'Ashim): deteksi salah lafaz, harakat, kata/ayat terlewat, tertukar mutasyabihat, atau tajwid/mad.",
+    'Jika benar & lancar, beri skor 90-100, status "mutqin", dan daftarKesalahan [].',
+    referenceText
+      ? 'Isi teksReferensi sangat singkat (mis. "Sesuai mushaf") dan ringkasan 1 kalimat bahasa Indonesia.'
+      : 'Gunakan bahasa Indonesia yang santun & ringkas untuk ringkasan dan catatan.',
+    'Kembalikan HANYA JSON valid dengan struktur persis ini:\n{"skorKelancaran":95,"status":"mutqin"|"lancar"|"perlu_perbaikan","transkripTerdeteksi":"...","teksReferensi":"...","ringkasan":"...","daftarKesalahan":[{"ayat":1,"jenis":"lafaz"|"harakat"|"terlewat"|"tertukar_mutasyabihat"|"tajwid_mad","tingkat":"ringan"|"sedang"|"berat","bacaanPengguna":"...","bacaanSeharusnya":"...","catatan":"..."}]}',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -231,95 +304,27 @@ export async function handleRecitationCheck(rawBody: unknown): Promise<HandlerHt
   try {
     const requestPayload = {
       system_instruction:
-        "Anda adalah guru tahfidz dan ahli tajwid Al-Qur'an yang teliti. Anda selalu memeriksa bacaan sesuai Mushaf Utsmani (Hafs 'an 'Ashim) dan memberikan koreksi yang akurat tanpa mengada-ada.",
+        "Anda adalah guru tahfidz dan ahli tajwid Al-Qur'an yang teliti (Hafs 'an 'Ashim). Jawab hanya dalam JSON valid sesuai skema yang diminta secara singkat dan akurat.",
       input: inputBlocks,
       store: false as const,
       response_format: {
         type: 'text' as const,
         mime_type: 'application/json' as const,
-        schema: {
-          type: 'object',
-          properties: {
-            skorKelancaran: {
-              type: 'integer',
-              description: 'Skor ketepatan bacaan antara 0 sampai 100.',
-            },
-            status: {
-              type: 'string',
-              description: 'Salah satu dari: mutqin, lancar, perlu_perbaikan.',
-            },
-            transkripTerdeteksi: {
-              type: 'string',
-              description: 'Teks Arab yang terdengar/terdeteksi dari bacaan pengguna.',
-            },
-            teksReferensi: {
-              type: 'string',
-              description: "Teks Arab Al-Qur'an yang benar untuk ayat yang diminta.",
-            },
-            ringkasan: {
-              type: 'string',
-              description: 'Ringkasan evaluasi bacaan dalam bahasa Indonesia (1-2 kalimat).',
-            },
-            daftarKesalahan: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  ayat: { type: 'integer' },
-                  jenis: {
-                    type: 'string',
-                    description:
-                      'Salah satu dari: lafaz, harakat, terlewat, tertukar_mutasyabihat, tajwid_mad.',
-                  },
-                  tingkat: {
-                    type: 'string',
-                    description: 'Salah satu dari: ringan, sedang, berat.',
-                  },
-                  bacaanPengguna: {
-                    type: 'string',
-                    description: 'Potongan kata Arab atau kondisi yang dibaca pengguna.',
-                  },
-                  bacaanSeharusnya: {
-                    type: 'string',
-                    description: 'Potongan kata Arab yang seharusnya menurut mushaf.',
-                  },
-                  catatan: {
-                    type: 'string',
-                    description: 'Penjelasan kesalahan dan tips perbaikan singkat.',
-                  },
-                },
-                required: [
-                  'ayat',
-                  'jenis',
-                  'tingkat',
-                  'bacaanPengguna',
-                  'bacaanSeharusnya',
-                  'catatan',
-                ],
-              },
-            },
-          },
-          required: [
-            'skorKelancaran',
-            'status',
-            'transkripTerdeteksi',
-            'teksReferensi',
-            'ringkasan',
-            'daftarKesalahan',
-          ],
-        },
       },
     };
 
+    const startedAt = Date.now();
     let interaction;
     try {
       interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        generation_config: { thinking_level: 'low' },
+        model: 'gemini-3.5-flash-lite',
         ...requestPayload,
       });
     } catch (primaryErr) {
-      if (!isTransientDemandError(primaryErr)) throw primaryErr;
+      if (!isTransientDemandError(primaryErr) || Date.now() - startedAt > 15000) {
+        throw primaryErr;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
       interaction = await ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
         ...requestPayload,
@@ -334,8 +339,45 @@ export async function handleRecitationCheck(rawBody: unknown): Promise<HandlerHt
       };
     }
 
-    const parsed = JSON.parse(rawText) as Record<string, unknown>;
-    return { status: 200, data: parsed };
+    const rawParsed = parseModelJson(rawText);
+    const parsed =
+      rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)
+        ? (rawParsed as Record<string, unknown>)
+        : {};
+    const mistakes = Array.isArray(parsed.daftarKesalahan) ? parsed.daftarKesalahan : [];
+    const skor =
+      typeof parsed.skorKelancaran === 'number'
+        ? Math.max(0, Math.min(100, Math.round(parsed.skorKelancaran)))
+        : mistakes.length === 0
+          ? 95
+          : 75;
+    const status =
+      parsed.status === 'mutqin' ||
+      parsed.status === 'lancar' ||
+      parsed.status === 'perlu_perbaikan'
+        ? parsed.status
+        : mistakes.length === 0
+          ? 'mutqin'
+          : 'perlu_perbaikan';
+
+    return {
+      status: 200,
+      data: {
+        skorKelancaran: skor,
+        status,
+        transkripTerdeteksi:
+          typeof parsed.transkripTerdeteksi === 'string' ? parsed.transkripTerdeteksi : '',
+        teksReferensi:
+          typeof parsed.teksReferensi === 'string' ? parsed.teksReferensi : '',
+        ringkasan:
+          typeof parsed.ringkasan === 'string'
+            ? parsed.ringkasan
+            : mistakes.length === 0
+              ? 'Bacaan lancar dan sesuai mushaf.'
+              : `Ditemukan ${mistakes.length} catatan bacaan.`,
+        daftarKesalahan: mistakes,
+      },
+    };
   } catch (err) {
     const mapped = extractGeminiError(err);
     return { status: mapped.status, data: { error: mapped.message } };
@@ -385,14 +427,14 @@ export async function handleMutasyabihatAnalyze(rawBody: unknown): Promise<Handl
   const promptText = [
     `Pengguna akan menghafal surat baru: QS. ${targetSurahName} (Surat ke-${targetSurahId}).`,
     memorizedContext,
-    'Berikan daftar 3 sampai 6 titik ayat mutasyabihat yang paling rawan tertukar saat menghafal surat ini.',
-    'Pastikan teks Arab (berharakat) akurat sesuai Mushaf Utsmani dan jelaskan secara spesifik kata pembeda serta kaidah pengingat (dhabt) dalam bahasa Indonesia.',
+    'Berikan tepat 3 titik ayat mutasyabihat terpenting yang paling rawan tertukar saat menghafal surat ini.',
+    'Tiap titik cukup 2 ayat terkait dengan potongan frasa Arab inti berharakat (5-12 kata), kata pembeda, serta kaidah pengingat singkat dalam bahasa Indonesia.',
   ].join('\n\n');
 
   try {
     const requestPayload = {
       system_instruction:
-        "Anda adalah musyrif tahfidz pakar ilmu Mutasyabihat Al-Qur'an. Berikan perbandingan ayat yang akurat nomor surat, nomor ayat, teks Arab, kata kunci pembeda, dan trik hafalan yang praktis.",
+        "Anda adalah musyrif tahfidz pakar ilmu Mutasyabihat Al-Qur'an. Berikan perbandingan ayat yang akurat nomor surat, nomor ayat, teks Arab, kata kunci pembeda, dan trik hafalan singkat.",
       input: promptText,
       store: false as const,
       response_format: {
@@ -444,15 +486,18 @@ export async function handleMutasyabihatAnalyze(rawBody: unknown): Promise<Handl
       },
     };
 
+    const startedAt = Date.now();
     let interaction;
     try {
       interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        generation_config: { thinking_level: 'low' },
+        model: 'gemini-3.5-flash-lite',
         ...requestPayload,
       });
     } catch (primaryErr) {
-      if (!isTransientDemandError(primaryErr)) throw primaryErr;
+      if (!isTransientDemandError(primaryErr) || Date.now() - startedAt > 15000) {
+        throw primaryErr;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
       interaction = await ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
         ...requestPayload,
@@ -467,7 +512,7 @@ export async function handleMutasyabihatAnalyze(rawBody: unknown): Promise<Handl
       };
     }
 
-    const parsed = JSON.parse(rawText) as unknown;
+    const parsed = parseModelJson(rawText);
     return {
       status: 200,
       data: { items: Array.isArray(parsed) ? parsed : [] },
