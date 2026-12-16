@@ -17,6 +17,8 @@ import {
   suggestNextTargetSurahId,
   toggleJuzSelection,
 } from './mutqinLogic';
+import { parseApiJsonResponse } from './apiResponse';
+import { normalizeAudioMimeType, handleRecitationCheck } from '../../lib/mutqinAiHandlers';
 import type { RecitationCheckResult, SessionLog } from '../types/mutqin';
 
 test('quran dataset has exactly 114 surahs and 30 juz', () => {
@@ -269,4 +271,44 @@ test('evaluateMusyrifAutoLog auto-logs clean recitation and rejects when mistake
   assert.equal(withMistake.shouldAutoLog, false);
   assert.equal(withMistake.markSurahMemorized, false);
 });
+
+test('normalizeAudioMimeType accepts mobile codec parameters and aliases', () => {
+  assert.equal(normalizeAudioMimeType('audio/webm;codecs=opus'), 'audio/webm');
+  assert.equal(normalizeAudioMimeType('audio/mp4;codecs=mp4a.40.2'), 'audio/mp4');
+  assert.equal(normalizeAudioMimeType('audio/x-m4a'), 'audio/mp4');
+  assert.equal(normalizeAudioMimeType('audio/mp3'), 'audio/mpeg');
+  assert.equal(normalizeAudioMimeType('video/mp4'), null);
+});
+
+test('handleRecitationCheck rejects invalid payload cleanly without calling API', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'dummy-test-key';
+  try {
+    const res = await handleRecitationCheck({
+      surahId: 1,
+      surahName: 'Al-Fatihah',
+      ayahFrom: 1,
+      ayahTo: 7,
+    });
+    assert.equal(res.status, 400);
+    assert.ok(typeof res.data.error === 'string' && res.data.error.length > 0);
+  } finally {
+    process.env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+test('parseApiJsonResponse handles Vercel 404 plain text without throwing JSON syntax error', async () => {
+  const fake404 = new Response('The page could not be found\n\nNOT_FOUND', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain' },
+  });
+  await assert.rejects(
+    () => parseApiJsonResponse(fake404, 'Gagal memeriksa bacaan.'),
+    (err: unknown) =>
+      err instanceof Error &&
+      err.message.includes('Endpoint layanan AI (/api)') &&
+      !err.message.includes('Unexpected token')
+  );
+});
+
 

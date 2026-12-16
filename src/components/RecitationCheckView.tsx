@@ -21,6 +21,7 @@ import type {
 } from '../types/mutqin';
 import { SURAHS, getSurahById } from '../utils/quranData';
 import { evaluateMusyrifAutoLog, formatLocalDateKey } from '../utils/mutqinLogic';
+import { parseApiJsonResponse } from '../utils/apiResponse';
 
 interface RecitationCheckViewProps {
   checks: RecitationCheckResult[];
@@ -258,9 +259,19 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
       ];
       const supportedMime =
         preferredTypes.find((type) => MediaRecorder.isTypeSupported(type)) || '';
-      const recorder = supportedMime
-        ? new MediaRecorder(stream, { mimeType: supportedMime })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = supportedMime
+          ? new MediaRecorder(stream, {
+              mimeType: supportedMime,
+              audioBitsPerSecond: 32000,
+            })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+      } catch {
+        recorder = supportedMime
+          ? new MediaRecorder(stream, { mimeType: supportedMime })
+          : new MediaRecorder(stream);
+      }
 
       chunksRef.current = [];
       recorder.ondataavailable = (ev) => {
@@ -372,6 +383,13 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
       return;
     }
 
+    if (targetBlob && targetBlob.size > 3.2 * 1024 * 1024) {
+      setErrorMsg(
+        'Ukuran rekaman audio terlalu besar (> 3,2 MB). Coba rekam setoran dengan rentang ayat yang lebih singkat.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       let audioBase64 = '';
@@ -396,12 +414,10 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
         }),
       });
 
-      const payload = (await response.json()) as Partial<RecitationCheckResult> & {
-        error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(payload.error || 'Gagal memeriksa bacaan.');
-      }
+      const payload = await parseApiJsonResponse<Partial<RecitationCheckResult>>(
+        response,
+        'Gagal memeriksa bacaan.'
+      );
 
       const mistakes = Array.isArray(payload.daftarKesalahan) ? payload.daftarKesalahan : [];
       const skorKelancaran =
@@ -544,7 +560,12 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
         dateKey: formatLocalDateKey(new Date()),
         notes: mistakeNote.slice(0, 300),
       },
-      { markSurahMemorized: false }
+      {
+        markSurahMemorized:
+          sessionType === 'hafalan_baru' &&
+          res.ayahFrom === 1 &&
+          res.ayahTo >= getSurahById(res.surahId).ayahs,
+      }
     );
     setSavedNotice('Hasil setoran berhasil dicatat ke Riwayat Sesi.');
   };

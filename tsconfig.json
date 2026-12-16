@@ -24,6 +24,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "server.ts", "firestore.rules.test.ts"],
+  "include": ["src", "api", "lib", "server.ts", "firestore.rules.test.ts"],
   "exclude": ["dist"]
 }

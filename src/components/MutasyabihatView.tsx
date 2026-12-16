@@ -14,6 +14,7 @@ import {
   findMutasyabihatForTargetSurah,
   suggestNextTargetSurahId,
 } from '../utils/mutqinLogic';
+import { parseApiJsonResponse } from '../utils/apiResponse';
 import type { AppTab } from './TopBar';
 
 interface MutasyabihatViewProps {
@@ -115,13 +116,9 @@ export const MutasyabihatView: React.FC<MutasyabihatViewProps> = ({
           memorizedSurahNames: memorizedNames,
         }),
       });
-      const payload = (await res.json()) as {
+      const payload = await parseApiJsonResponse<{
         items?: Array<Omit<MutasyabihatEntry, 'id'>>;
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(payload.error || 'Gagal memuat analisis mutasyabihat.');
-      }
+      }>(res, 'Gagal memuat analisis mutasyabihat.');
       const normalized: MutasyabihatEntry[] = (payload.items ?? []).map((item, idx) => ({
         ...item,
         id: `ai_mut_${targetSurahId}_${Date.now()}_${idx}`,
