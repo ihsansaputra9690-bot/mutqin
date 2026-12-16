@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SURAHS, JUZ_LIST } from './quranData';
+import { MUTASYABIHAT_ENTRIES } from './mutasyabihatData';
 import {
   applySurahRange,
   buildDailyChartSeries,
@@ -8,11 +9,14 @@ import {
   calculateQualityBreakdown,
   calculateStreakDays,
   calculateWeeklyTargetProgress,
+  countUnresolvedRecitationMistakes,
+  findMutasyabihatForTargetSurah,
   formatLocalDateKey,
   sanitizeSessionLogInput,
+  suggestNextTargetSurahId,
   toggleJuzSelection,
 } from './mutqinLogic';
-import type { SessionLog } from '../types/mutqin';
+import type { RecitationCheckResult, SessionLog } from '../types/mutqin';
 
 test('quran dataset has exactly 114 surahs and 30 juz', () => {
   assert.equal(SURAHS.length, 114);
@@ -164,4 +168,71 @@ test('sanitizeSessionLogInput rejects invalid ayah ranges and accepts valid inpu
     assert.equal(ok.normalized.notes, 'Lancar');
     assert.equal(ok.normalized.surahName, 'Al-Fatihah');
   }
+});
+
+test('findMutasyabihatForTargetSurah prioritizes overlaps with already memorized surahs', () => {
+  // User memorized Al-Fatihah (1) and Al-Mulk (67), planning to memorize Yasin (36)
+  const grouped = findMutasyabihatForTargetSurah(36, [1, 67], MUTASYABIHAT_ENTRIES);
+  assert.ok(grouped.prioritasHafalan.length >= 2);
+  assert.ok(grouped.overlappingMemorizedSurahIds.includes(1));
+  assert.ok(grouped.overlappingMemorizedSurahIds.includes(67));
+});
+
+test('countUnresolvedRecitationMistakes counts only unresolved checks with mistakes', () => {
+  const checks: RecitationCheckResult[] = [
+    {
+      id: 'c1',
+      surahId: 67,
+      surahName: 'Al-Mulk',
+      ayahFrom: 1,
+      ayahTo: 5,
+      skorKelancaran: 82,
+      status: 'perlu_perbaikan',
+      transkripTerdeteksi: '...',
+      teksReferensi: '...',
+      ringkasan: 'Perhatikan harakat',
+      daftarKesalahan: [
+        {
+          ayat: 2,
+          jenis: 'harakat',
+          tingkat: 'sedang',
+          bacaanPengguna: 'أَحْسَنُ',
+          bacaanSeharusnya: 'أَحْسَنَ',
+          catatan: 'Fathah di huruf nun.',
+        },
+      ],
+      createdAtMs: 100,
+      resolved: false,
+    },
+    {
+      id: 'c2',
+      surahId: 1,
+      surahName: 'Al-Fatihah',
+      ayahFrom: 1,
+      ayahTo: 7,
+      skorKelancaran: 90,
+      status: 'lancar',
+      transkripTerdeteksi: '...',
+      teksReferensi: '...',
+      ringkasan: 'Sudah diperbaiki',
+      daftarKesalahan: [
+        {
+          ayat: 4,
+          jenis: 'tajwid_mad',
+          tingkat: 'ringan',
+          bacaanPengguna: 'مَالِكِ',
+          bacaanSeharusnya: 'مَالِكِ',
+          catatan: 'Mad thabi\'i 2 harakat.',
+        },
+      ],
+      createdAtMs: 50,
+      resolved: true,
+    },
+  ];
+
+  const stats = countUnresolvedRecitationMistakes(checks);
+  assert.equal(stats.unresolvedSessions, 1);
+  assert.equal(stats.totalMistakes, 1);
+
+  assert.equal(suggestNextTargetSurahId([1, 67]), 68);
 });

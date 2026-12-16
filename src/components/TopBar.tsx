@@ -1,7 +1,13 @@
 import React from 'react';
-import { BarChart3, Bell, BookOpen, Home, Plus } from 'lucide-react';
+import { BarChart3, Bell, BookOpen, GitCompareArrows, Home, Mic, Plus } from 'lucide-react';
 
-export type AppTab = 'beranda' | 'hafalan' | 'statistik' | 'pengingat';
+export type AppTab =
+  | 'beranda'
+  | 'hafalan'
+  | 'koreksi'
+  | 'mutasyabihat'
+  | 'statistik'
+  | 'pengingat';
 
 interface TopBarProps {
   activeTab: AppTab;
@@ -12,6 +18,8 @@ interface TopBarProps {
 const NAV_ITEMS: { id: AppTab; label: string }[] = [
   { id: 'beranda', label: 'Beranda' },
   { id: 'hafalan', label: 'Hafalan' },
+  { id: 'koreksi', label: 'Koreksi' },
+  { id: 'mutasyabihat', label: 'Mutasyabihat' },
   { id: 'statistik', label: 'Statistik' },
   { id: 'pengingat', label: 'Pengingat' },
 ];
@@ -33,7 +41,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           Mutqin
         </button>
 
-        {/* Zone 2: 4 single-line navigation links */}
+        {/* Zone 2: Single-line navigation links */}
         <nav aria-label="Navigasi utama" className="hidden md:flex items-center gap-7">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
@@ -84,6 +92,8 @@ export const MobileBottomNav: React.FC<{
   const icons: Record<AppTab, React.ReactNode> = {
     beranda: <Home className="w-5 h-5" aria-hidden="true" />,
     hafalan: <BookOpen className="w-5 h-5" aria-hidden="true" />,
+    koreksi: <Mic className="w-5 h-5" aria-hidden="true" />,
+    mutasyabihat: <GitCompareArrows className="w-5 h-5" aria-hidden="true" />,
     statistik: <BarChart3 className="w-5 h-5" aria-hidden="true" />,
     pengingat: <Bell className="w-5 h-5" aria-hidden="true" />,
   };
@@ -93,7 +103,7 @@ export const MobileBottomNav: React.FC<{
       aria-label="Navigasi seluler"
       className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md"
     >
-      <div className="grid grid-cols-4 h-14">
+      <div className="grid grid-cols-6 h-14">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (

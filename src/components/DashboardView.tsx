@@ -1,17 +1,21 @@
 import React from 'react';
 import {
+  AlertTriangle,
   Bell,
   BookMarked,
   Check,
   Cloud,
+  GitCompare,
   LogIn,
   LogOut,
+  Mic,
   Plus,
   RefreshCw,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
   MutqinSettings,
+  RecitationCheckResult,
   SessionLog,
   SessionType,
   ThemeMode,
@@ -42,6 +46,7 @@ interface DashboardViewProps {
   onOpenLogModal: (type: SessionType) => void;
   onNavigate: (tab: AppTab) => void;
   isDesktopShell?: boolean;
+  unresolvedRecitationChecks?: RecitationCheckResult[];
 }
 
 const QUALITY_LABEL: Record<SessionLog['quality'], string> = {
@@ -64,6 +69,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenLogModal,
   onNavigate,
   isDesktopShell = false,
+  unresolvedRecitationChecks = [],
 }) => {
   const summary = calculateMemorizationSummary(memorizedSurahIds);
   const weekly = calculateWeeklyTargetProgress(logs, settings.weeklyTargetMode);
@@ -224,6 +230,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             )}
           </div>
+        </section>
+      )}
+
+      {/* Pemberitahuan Kesalahan Bacaan yang Perlu Diperbaiki */}
+      {unresolvedRecitationChecks.length > 0 && (
+        <section
+          aria-label="Pemberitahuan kesalahan bacaan"
+          className={`rounded-2xl border border-[var(--danger)]/40 bg-[var(--bg-surface)] flex gap-4 ${
+            isDesktopShell
+              ? 'px-5 py-4 flex-row items-center justify-between'
+              : 'px-4 py-4 flex-col'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle
+              className="w-5 h-5 text-[var(--danger)] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-sm font-semibold text-[var(--text-primary)]">
+                Pemberitahuan Kesalahan Bacaan ({unresolvedRecitationChecks.length} sesi perlu ulang)
+              </p>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Terakhir: QS. {unresolvedRecitationChecks[0].surahName} Ayat{' '}
+                {unresolvedRecitationChecks[0].ayahFrom}–{unresolvedRecitationChecks[0].ayahTo} (
+                {unresolvedRecitationChecks[0].daftarKesalahan.length} catatan perbaikan)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('koreksi')}
+            className="px-3.5 min-h-[40px] rounded-xl bg-[var(--danger)] text-white text-xs font-medium whitespace-nowrap self-start"
+          >
+            Periksa & Perbaiki
+          </button>
         </section>
       )}
 
@@ -500,18 +542,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5">
               <BookMarked className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
               <span>Total {logs.length} sesi tercatat</span>
             </span>
-            <button
-              type="button"
-              onClick={() => onNavigate('statistik')}
-              className="font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
-            >
-              Lihat Grafik Statistik
-            </button>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => onNavigate('koreksi')}
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
+              >
+                <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Koreksi Bacaan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('mutasyabihat')}
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
+              >
+                <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Cek Mutasyabihat</span>
+              </button>
+            </div>
           </div>
         </section>
       </div>

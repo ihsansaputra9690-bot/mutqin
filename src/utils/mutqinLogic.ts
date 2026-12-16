@@ -442,3 +442,79 @@ export function isTimeDueNow(reminderTime: string, now: Date = new Date()): bool
   const currentMin = now.getHours() * 60 + now.getMinutes();
   return currentMin >= targetMin;
 }
+
+export interface MutasyabihatMatchGroup {
+  prioritasHafalan: Array<{
+    entry: import('../types/mutqin').MutasyabihatEntry;
+    matchedMemorizedSurahIds: number[];
+  }>;
+  lainnya: import('../types/mutqin').MutasyabihatEntry[];
+  overlappingMemorizedSurahIds: number[];
+}
+
+/**
+ * Finds all Ayat Mutasyabihat entries involving `targetSurahId`, prioritizing
+ * overlaps with surahs already present in `memorizedSurahIds`.
+ */
+export function findMutasyabihatForTargetSurah(
+  targetSurahId: number,
+  memorizedSurahIds: number[],
+  entries: import('../types/mutqin').MutasyabihatEntry[]
+): MutasyabihatMatchGroup {
+  const memorizedSet = new Set(memorizedSurahIds);
+  const relevant = entries.filter((entry) =>
+    entry.ayatTerkait.some((ref) => ref.surahId === targetSurahId)
+  );
+
+  const prioritasHafalan: MutasyabihatMatchGroup['prioritasHafalan'] = [];
+  const lainnya: import('../types/mutqin').MutasyabihatEntry[] = [];
+  const overlapAll = new Set<number>();
+
+  for (const entry of relevant) {
+    const matchedMemorizedSurahIds = Array.from(
+      new Set(
+        entry.ayatTerkait
+          .filter((ref) => ref.surahId !== targetSurahId && memorizedSet.has(ref.surahId))
+          .map((ref) => ref.surahId)
+      )
+    );
+
+    if (matchedMemorizedSurahIds.length > 0) {
+      matchedMemorizedSurahIds.forEach((id) => overlapAll.add(id));
+      prioritasHafalan.push({ entry, matchedMemorizedSurahIds });
+    } else {
+      lainnya.push(entry);
+    }
+  }
+
+  return {
+    prioritasHafalan,
+    lainnya,
+    overlappingMemorizedSurahIds: Array.from(overlapAll).sort((a, b) => a - b),
+  };
+}
+
+export function countUnresolvedRecitationMistakes(
+  checks: import('../types/mutqin').RecitationCheckResult[]
+): { unresolvedSessions: number; totalMistakes: number } {
+  const active = checks.filter((c) => !c.resolved && c.daftarKesalahan.length > 0);
+  const totalMistakes = active.reduce((sum, c) => sum + c.daftarKesalahan.length, 0);
+  return {
+    unresolvedSessions: active.length,
+    totalMistakes,
+  };
+}
+
+/**
+ * Suggests a sensible next surah to memorize (preferring unmemorized surahs in Juz 29 or Al-Baqarah).
+ */
+export function suggestNextTargetSurahId(memorizedSurahIds: number[]): number {
+  const memSet = new Set(memorizedSurahIds);
+  const candidates = [67, 68, 69, 71, 36, 18, 2, 3, 55, 56, 78, 79];
+  for (const id of candidates) {
+    if (!memSet.has(id)) return id;
+  }
+  const firstUnmemorized = SURAHS.find((s) => !memSet.has(s.id));
+  return firstUnmemorized ? firstUnmemorized.id : 67;
+}
+

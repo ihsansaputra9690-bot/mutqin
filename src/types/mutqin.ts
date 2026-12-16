@@ -58,3 +58,61 @@ export interface MutqinState {
   memorizedJuzIds: number[];
   logs: SessionLog[];
 }
+
+export type RecitationMistakeType =
+  | 'lafaz'
+  | 'harakat'
+  | 'terlewat'
+  | 'tertukar_mutasyabihat'
+  | 'tajwid_mad';
+
+export type RecitationMistakeSeverity = 'ringan' | 'sedang' | 'berat';
+
+export interface RecitationMistake {
+  ayat: number;
+  jenis: RecitationMistakeType;
+  tingkat: RecitationMistakeSeverity;
+  bacaanPengguna: string;
+  bacaanSeharusnya: string;
+  catatan: string;
+}
+
+export interface RecitationCheckResult {
+  id: string;
+  surahId: number;
+  surahName: string;
+  ayahFrom: number;
+  ayahTo: number;
+  skorKelancaran: number;
+  status: 'mutqin' | 'lancar' | 'perlu_perbaikan';
+  transkripTerdeteksi: string;
+  teksReferensi: string;
+  ringkasan: string;
+  daftarKesalahan: RecitationMistake[];
+  createdAtMs: number;
+  resolved: boolean;
+}
+
+export type MutasyabihatCategory =
+  | 'kemiripan_awal_ayat'
+  | 'kemiripan_akhir_ayat'
+  | 'kisah_serupa'
+  | 'perbedaan_kata_kunci';
+
+export interface MutasyabihatVerseRef {
+  surahId: number;
+  surahName: string;
+  ayahNumber: number;
+  arabicText: string;
+  perbedaanKata: string;
+}
+
+export interface MutasyabihatEntry {
+  id: string;
+  judul: string;
+  kategori: MutasyabihatCategory;
+  ringkasanPerbedaan: string;
+  kaidahPengingat: string;
+  ayatTerkait: MutasyabihatVerseRef[];
+  source?: 'curated' | 'ai';
+}

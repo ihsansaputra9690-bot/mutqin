@@ -12,18 +12,25 @@ import {
 import type {
   MutqinSettings,
   MutqinState,
+  RecitationCheckResult,
   SessionLog,
   SessionType,
   ThemeMode,
   WeeklyTargetMode,
 } from './types/mutqin';
-import { applySurahRange, buildSeedMutqinState } from './utils/mutqinLogic';
+import {
+  applySurahRange,
+  buildSeedMutqinState,
+  countUnresolvedRecitationMistakes,
+} from './utils/mutqinLogic';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { AppTab } from './components/TopBar';
 import { DesktopAppShell, type ViewLayoutPreference } from './components/DesktopAppShell';
 import { MobileAppShell } from './components/MobileAppShell';
 import { DashboardView } from './components/DashboardView';
 import { MemorizationPickerView } from './components/MemorizationPickerView';
+import { RecitationCheckView } from './components/RecitationCheckView';
+import { MutasyabihatView } from './components/MutasyabihatView';
 import { StatsAndHistoryView } from './components/StatsAndHistoryView';
 import { RemindersAndSettingsView } from './components/RemindersAndSettingsView';
 import { LogSessionModal } from './components/LogSessionModal';
@@ -31,6 +38,7 @@ import { OfflineIndicator } from './components/PWAComponents';
 
 const LOCAL_STORAGE_KEY = 'mutqin_workspace_v1';
 const VIEW_LAYOUT_KEY = 'mutqin_view_layout_v1';
+const RECITATION_CHECKS_KEY = 'mutqin_recitation_checks_v1';
 
 const THEME_META_COLORS: Record<ThemeMode, string> = {
   light: '#FAF9F6',
@@ -75,8 +83,22 @@ function loadInitialViewLayout(): ViewLayoutPreference {
   return 'auto';
 }
 
+function loadInitialRecitationChecks(): RecitationCheckResult[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECITATION_CHECKS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as RecitationCheckResult[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function MutqinApp() {
   const [state, setState] = useState<MutqinState>(() => loadInitialLocalState());
+  const [recitationChecks, setRecitationChecks] = useState<RecitationCheckResult[]>(() =>
+    loadInitialRecitationChecks()
+  );
   const [viewLayout, setViewLayout] = useState<ViewLayoutPreference>(() =>
     loadInitialViewLayout()
   );
@@ -133,6 +155,14 @@ function MutqinApp() {
       // Ignore storage quota errors
     }
   }, [state]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(RECITATION_CHECKS_KEY, JSON.stringify(recitationChecks.slice(0, 30)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [recitationChecks]);
 
   // Auth readiness & initial cloud workspace sync
   useEffect(() => {
@@ -340,7 +370,25 @@ function MutqinApp() {
     [user]
   );
 
+  const handleSaveRecitationCheck = useCallback((result: RecitationCheckResult) => {
+    setRecitationChecks((prev) => [result, ...prev].slice(0, 30));
+  }, []);
+
+  const handleToggleResolveCheck = useCallback((checkId: string) => {
+    setRecitationChecks((prev) =>
+      prev.map((c) => (c.id === checkId ? { ...c, resolved: !c.resolved } : c))
+    );
+  }, []);
+
+  const handleDeleteRecitationCheck = useCallback((checkId: string) => {
+    setRecitationChecks((prev) => prev.filter((c) => c.id !== checkId));
+  }, []);
+
   const useDesktopShell = isDesktopViewport && viewLayout !== 'mobile';
+  const unresolvedChecks = recitationChecks.filter(
+    (c) => !c.resolved && c.daftarKesalahan.length > 0
+  );
+  const { unresolvedSessions } = countUnresolvedRecitationMistakes(recitationChecks);
 
   const pageContent = (
     <>
@@ -377,6 +425,7 @@ function MutqinApp() {
           onOpenLogModal={handleOpenLogModal}
           onNavigate={setActiveTab}
           isDesktopShell={useDesktopShell}
+          unresolvedRecitationChecks={unresolvedChecks}
         />
       )}
 
@@ -385,6 +434,25 @@ function MutqinApp() {
           memorizedSurahIds={state.memorizedSurahIds}
           memorizedJuzIds={state.memorizedJuzIds}
           onUpdateMemorization={handleUpdateMemorization}
+          isDesktopShell={useDesktopShell}
+        />
+      )}
+
+      {activeTab === 'koreksi' && (
+        <RecitationCheckView
+          checks={recitationChecks}
+          onSaveCheckResult={handleSaveRecitationCheck}
+          onToggleResolveCheck={handleToggleResolveCheck}
+          onDeleteCheck={handleDeleteRecitationCheck}
+          onLogSessionFromCheck={handleSubmitLog}
+          isDesktopShell={useDesktopShell}
+        />
+      )}
+
+      {activeTab === 'mutasyabihat' && (
+        <MutasyabihatView
+          memorizedSurahIds={state.memorizedSurahIds}
+          onNavigate={setActiveTab}
           isDesktopShell={useDesktopShell}
         />
       )}
@@ -437,6 +505,7 @@ function MutqinApp() {
           onSignOut={() => void handleSignOut()}
           viewLayout={viewLayout}
           onChangeViewLayout={handleChangeViewLayout}
+          unresolvedMistakesCount={unresolvedSessions}
         >
           {pageContent}
         </DesktopAppShell>
@@ -447,6 +516,7 @@ function MutqinApp() {
           onOpenLogModal={() => handleOpenLogModal('murojaah')}
           isPreviewOnDesktop={viewLayout === 'mobile' && isDesktopViewport}
           onSwitchLayout={handleChangeViewLayout}
+          unresolvedMistakesCount={unresolvedSessions}
         >
           {pageContent}
         </MobileAppShell>
@@ -456,6 +526,8 @@ function MutqinApp() {
         isOpen={modalOpen}
         initialType={modalInitialType}
         editingLog={editingLog}
+        memorizedSurahIds={state.memorizedSurahIds}
+        onOpenMutasyabihat={() => setActiveTab('mutasyabihat')}
         onClose={() => {
           setModalOpen(false);
           setEditingLog(null);

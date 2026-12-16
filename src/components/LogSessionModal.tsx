@@ -1,13 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { GitCompare, X } from 'lucide-react';
 import type { SessionLog, SessionQuality, SessionType } from '../types/mutqin';
+import { MUTASYABIHAT_ENTRIES } from '../utils/mutasyabihatData';
 import { SURAHS, getSurahById } from '../utils/quranData';
-import { formatLocalDateKey, sanitizeSessionLogInput } from '../utils/mutqinLogic';
+import {
+  findMutasyabihatForTargetSurah,
+  formatLocalDateKey,
+  sanitizeSessionLogInput,
+} from '../utils/mutqinLogic';
 
 interface LogSessionModalProps {
   isOpen: boolean;
   initialType?: SessionType;
   editingLog?: SessionLog | null;
+  memorizedSurahIds?: number[];
+  onOpenMutasyabihat?: () => void;
   onClose: () => void;
   onSubmit: (
     data: Omit<SessionLog, 'id' | 'createdAtMs' | 'updatedAtMs'>,
@@ -19,6 +26,8 @@ export const LogSessionModal: React.FC<LogSessionModalProps> = ({
   isOpen,
   initialType = 'murojaah',
   editingLog,
+  memorizedSurahIds = [],
+  onOpenMutasyabihat,
   onClose,
   onSubmit,
 }) => {
@@ -60,6 +69,11 @@ export const LogSessionModal: React.FC<LogSessionModalProps> = ({
       setMarkSurahMemorized(initialType === 'hafalan_baru');
     }
   }, [isOpen, initialType, editingLog]);
+
+  const mutasyabihatMatches = useMemo(
+    () => findMutasyabihatForTargetSurah(surahId, memorizedSurahIds, MUTASYABIHAT_ENTRIES),
+    [surahId, memorizedSurahIds]
+  );
 
   if (!isOpen) return null;
 
@@ -182,6 +196,28 @@ export const LogSessionModal: React.FC<LogSessionModalProps> = ({
                 </option>
               ))}
             </select>
+            {type === 'hafalan_baru' && mutasyabihatMatches.prioritasHafalan.length > 0 && (
+              <div className="mt-2 rounded-xl border border-[var(--accent-warm)]/45 bg-[var(--bg-canvas)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2 text-[var(--text-secondary)]">
+                  <GitCompare className="w-3.5 h-3.5 text-[var(--accent-warm)] shrink-0" aria-hidden="true" />
+                  <span>
+                    Ada <strong className="text-[var(--text-primary)]">{mutasyabihatMatches.prioritasHafalan.length} ayat mutasyabihat</strong> dengan hafalan Anda ({mutasyabihatMatches.overlappingMemorizedSurahIds.map((id) => getSurahById(id).name).slice(0, 3).join(', ')}).
+                  </span>
+                </span>
+                {onOpenMutasyabihat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenMutasyabihat();
+                    }}
+                    className="font-semibold text-[var(--accent)] hover:underline shrink-0"
+                  >
+                    Lihat
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Ayah range + Pages */}

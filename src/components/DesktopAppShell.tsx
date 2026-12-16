@@ -4,9 +4,11 @@ import {
   Bell,
   BookOpen,
   Cloud,
+  GitCompare,
   Home,
   LogIn,
   LogOut,
+  Mic,
   Monitor,
   Plus,
   Smartphone,
@@ -33,12 +35,19 @@ interface DesktopAppShellProps {
   onSignOut: () => void;
   viewLayout: ViewLayoutPreference;
   onChangeViewLayout: (layout: ViewLayoutPreference) => void;
+  unresolvedMistakesCount?: number;
   children: React.ReactNode;
 }
 
 const NAV_ITEMS: { id: AppTab; label: string; icon: React.ReactNode }[] = [
   { id: 'beranda', label: 'Beranda', icon: <Home className="w-4 h-4" aria-hidden="true" /> },
   { id: 'hafalan', label: 'Hafalan', icon: <BookOpen className="w-4 h-4" aria-hidden="true" /> },
+  { id: 'koreksi', label: 'Koreksi Bacaan', icon: <Mic className="w-4 h-4" aria-hidden="true" /> },
+  {
+    id: 'mutasyabihat',
+    label: 'Mutasyabihat',
+    icon: <GitCompare className="w-4 h-4" aria-hidden="true" />,
+  },
   { id: 'statistik', label: 'Statistik', icon: <BarChart3 className="w-4 h-4" aria-hidden="true" /> },
   { id: 'pengingat', label: 'Pengingat', icon: <Bell className="w-4 h-4" aria-hidden="true" /> },
 ];
@@ -46,6 +55,8 @@ const NAV_ITEMS: { id: AppTab; label: string; icon: React.ReactNode }[] = [
 const TAB_TITLES: Record<AppTab, string> = {
   beranda: 'Ringkasan Hafalan',
   hafalan: 'Pemilihan Cepat Hafalan',
+  koreksi: 'Koreksi Bacaan & Peringatan Kesalahan',
+  mutasyabihat: 'Peta Ayat Mutasyabihat',
   statistik: 'Statistik & Riwayat',
   pengingat: 'Pengingat & Pengaturan',
 };
@@ -64,6 +75,7 @@ export const DesktopAppShell: React.FC<DesktopAppShellProps> = ({
   onSignOut,
   viewLayout,
   onChangeViewLayout,
+  unresolvedMistakesCount = 0,
   children,
 }) => {
   const summary = calculateMemorizationSummary(memorizedSurahIds);
@@ -105,14 +117,21 @@ export const DesktopAppShell: React.FC<DesktopAppShellProps> = ({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center gap-3 px-3.5 min-h-[44px] rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-[44px] rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3 min-w-0">
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === 'koreksi' && unresolvedMistakesCount > 0 && (
+                    <span className="text-xs font-mono-num font-semibold text-[var(--danger)]">
+                      {unresolvedMistakesCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
