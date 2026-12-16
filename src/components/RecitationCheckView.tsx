@@ -20,7 +20,7 @@ import type {
   SessionType,
 } from '../types/mutqin';
 import { SURAHS, getSurahById } from '../utils/quranData';
-import { formatLocalDateKey } from '../utils/mutqinLogic';
+import { evaluateMusyrifAutoLog, formatLocalDateKey } from '../utils/mutqinLogic';
 
 interface RecitationCheckViewProps {
   checks: RecitationCheckResult[];
@@ -130,6 +130,9 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
   const [surahId, setSurahId] = useState<number>(1);
   const [ayahFrom, setAyahFrom] = useState<number>(1);
   const [ayahTo, setAyahTo] = useState<number>(7);
+  const [setoranType, setSetoranType] = useState<SessionType>('murojaah');
+  const [autoCheckOnStop, setAutoCheckOnStop] = useState<boolean>(true);
+  const [autoRecordOnPass, setAutoRecordOnPass] = useState<boolean>(true);
   const [hideMushaf, setHideMushaf] = useState<boolean>(true);
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(true);
 
@@ -156,6 +159,9 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const autoCheckOnStopRef = useRef<boolean>(autoCheckOnStop);
+  autoCheckOnStopRef.current = autoCheckOnStop;
+  const analyzeLatestRef = useRef<(blobOverride?: Blob) => Promise<void>>(async () => {});
 
   const selectedSurah = getSurahById(surahId);
 
@@ -268,6 +274,10 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
         setAudioBlob(blob);
         setAudioUrl(URL.createObjectURL(blob));
         stream.getTracks().forEach((t) => t.stop());
+
+        if (autoCheckOnStopRef.current && blob.size > 0) {
+          void analyzeLatestRef.current(blob);
+        }
       };
 
       mediaRecorderRef.current = recorder;
@@ -347,15 +357,17 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
     setDictating(true);
   };
 
-  const handleAnalyzeRecitation = async () => {
+  const handleAnalyzeRecitation = async (blobOverride?: Blob) => {
     setErrorMsg('');
     setSavedNotice('');
+
+    const targetBlob = blobOverride ?? audioBlob;
 
     if (ayahFrom < 1 || ayahTo < ayahFrom || ayahTo > selectedSurah.ayahs) {
       setErrorMsg(`Rentang ayat harus antara 1 dan ${selectedSurah.ayahs}.`);
       return;
     }
-    if (!audioBlob && !transcript.trim()) {
+    if (!targetBlob && !transcript.trim()) {
       setErrorMsg('Rekam suara bacaan Anda atau masukkan teks bacaan terlebih dahulu.');
       return;
     }
@@ -364,9 +376,9 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
     try {
       let audioBase64 = '';
       let audioMimeType = '';
-      if (audioBlob) {
-        audioBase64 = await blobToBase64(audioBlob);
-        audioMimeType = audioBlob.type || 'audio/webm';
+      if (targetBlob) {
+        audioBase64 = await blobToBase64(targetBlob);
+        audioMimeType = targetBlob.type || 'audio/webm';
       }
 
       const response = await fetch('/api/recitation/check', {
@@ -392,26 +404,40 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
       }
 
       const mistakes = Array.isArray(payload.daftarKesalahan) ? payload.daftarKesalahan : [];
+      const skorKelancaran =
+        typeof payload.skorKelancaran === 'number'
+          ? Math.max(0, Math.min(100, Math.round(payload.skorKelancaran)))
+          : mistakes.length === 0
+            ? 96
+            : 75;
+      const status: RecitationCheckResult['status'] =
+        payload.status === 'mutqin' ||
+        payload.status === 'lancar' ||
+        payload.status === 'perlu_perbaikan'
+          ? payload.status
+          : mistakes.length === 0
+            ? 'mutqin'
+            : 'perlu_perbaikan';
+
+      const autoDecision = evaluateMusyrifAutoLog({
+        surahId,
+        ayahFrom,
+        ayahTo,
+        skorKelancaran,
+        status,
+        mistakesCount: mistakes.length,
+        sessionType: setoranType,
+        autoRecordEnabled: autoRecordOnPass,
+      });
+
       const result: RecitationCheckResult = {
         id: `chk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         surahId,
         surahName: selectedSurah.name,
         ayahFrom,
         ayahTo,
-        skorKelancaran:
-          typeof payload.skorKelancaran === 'number'
-            ? Math.max(0, Math.min(100, Math.round(payload.skorKelancaran)))
-            : mistakes.length === 0
-              ? 96
-              : 75,
-        status:
-          payload.status === 'mutqin' ||
-          payload.status === 'lancar' ||
-          payload.status === 'perlu_perbaikan'
-            ? payload.status
-            : mistakes.length === 0
-              ? 'mutqin'
-              : 'perlu_perbaikan',
+        skorKelancaran,
+        status,
         transkripTerdeteksi: payload.transkripTerdeteksi || transcript.trim(),
         teksReferensi: payload.teksReferensi || referencePlainText,
         ringkasan:
@@ -422,10 +448,43 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
         daftarKesalahan: mistakes,
         createdAtMs: Date.now(),
         resolved: mistakes.length === 0,
+        ...(autoDecision.shouldAutoLog
+          ? {
+              autoLoggedType: setoranType,
+              autoMarkedSurah: autoDecision.markSurahMemorized,
+            }
+          : {}),
       };
 
       setActiveResult(result);
       onSaveCheckResult(result);
+
+      if (autoDecision.shouldAutoLog) {
+        const typeLabel = setoranType === 'hafalan_baru' ? 'Hafalan Baru' : 'Murojaah';
+        const autoNote = `Setoran Musyrif AI (${skorKelancaran}%): ${result.ringkasan}`;
+        await onLogSessionFromCheck(
+          {
+            type: setoranType,
+            surahId: result.surahId,
+            surahName: result.surahName,
+            juzNumber: getSurahById(result.surahId).juzStart,
+            ayahFrom: result.ayahFrom,
+            ayahTo: result.ayahTo,
+            pagesCount: autoDecision.pagesEstimate,
+            quality: autoDecision.quality,
+            dateKey: formatLocalDateKey(new Date()),
+            notes: autoNote.slice(0, 300),
+          },
+          { markSurahMemorized: autoDecision.markSurahMemorized }
+        );
+        setSavedNotice(
+          `Setoran lulus (${skorKelancaran}%) & otomatis tercatat sebagai ${typeLabel} (${autoDecision.pagesEstimate} hal)${
+            autoDecision.markSurahMemorized
+              ? ` · Surat ${result.surahName} otomatis ditandai terhafal.`
+              : '.'
+          }`
+        );
+      }
 
       if (soundAlertEnabled) {
         playMistakeAlertTone(mistakes.length > 0);
@@ -449,6 +508,7 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
       setSubmitting(false);
     }
   };
+  analyzeLatestRef.current = handleAnalyzeRecitation;
 
   const handleSaveAsSession = async (res: RecitationCheckResult, sessionType: SessionType) => {
     const pagesEstimate = Math.max(
@@ -551,6 +611,65 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
                 </>
               )}
             </button>
+          </div>
+
+          {/* Musyrif Setoran Mode & Auto-Record Controls */}
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Tujuan Setoran ke Musyrif AI
+              </span>
+              <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  onClick={() => setSetoranType('murojaah')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    setoranType === 'murojaah'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Setoran Murojaah
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSetoranType('hafalan_baru')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                    setoranType === 'hafalan_baru'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Setoran Hafalan Baru
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1 border-t border-[var(--border-hairline)]">
+              <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={autoRecordOnPass}
+                  onChange={(e) => setAutoRecordOnPass(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[var(--accent)] rounded shrink-0"
+                />
+                <span>
+                  <strong>Otomatis catat setoran</strong> ke riwayat &amp; progres jika bacaan benar semua (0 kesalahan, skor ≥ 90%)
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer text-xs text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={autoCheckOnStop}
+                  onChange={(e) => setAutoCheckOnStop(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[var(--accent)] rounded shrink-0"
+                />
+                <span>
+                  Langsung periksa ke Musyrif AI segera setelah rekaman suara dihentikan
+                </span>
+              </label>
+            </div>
           </div>
 
           {/* Surah + Ayah range */}
@@ -659,7 +778,7 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
                     className="inline-flex items-center gap-2 px-4 min-h-[42px] rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-medium hover:opacity-90 whitespace-nowrap"
                   >
                     <Mic className="w-4 h-4" aria-hidden="true" />
-                    <span>{audioBlob ? 'Rekam Ulang' : 'Mulai Rekam'}</span>
+                    <span>{audioBlob ? 'Rekam Ulang Setoran' : 'Mulai Setoran Suara'}</span>
                   </button>
                 ) : (
                   <button
@@ -668,7 +787,9 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
                     className="inline-flex items-center gap-2 px-4 min-h-[42px] rounded-xl bg-[var(--danger)] text-white text-xs font-medium hover:opacity-90 whitespace-nowrap"
                   >
                     <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Hentikan Rekam</span>
+                    <span>
+                      {autoCheckOnStop ? 'Selesai & Setor ke Musyrif' : 'Hentikan Rekam'}
+                    </span>
                   </button>
                 )}
 
@@ -880,34 +1001,53 @@ export const RecitationCheckView: React.FC<RecitationCheckViewProps> = ({
                 </div>
               )}
 
-              {/* Actions */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--border-hairline)]">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveAsSession(activeResult, 'murojaah')}
-                  className="px-3.5 min-h-[40px] rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-medium hover:opacity-90 whitespace-nowrap"
-                >
-                  Simpan sebagai Murojaah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveAsSession(activeResult, 'hafalan_baru')}
-                  className="px-3.5 min-h-[40px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"
-                >
-                  Simpan sebagai Hafalan Baru
-                </button>
-                {activeResult.daftarKesalahan.length > 0 && (
+              {/* Auto-logged Musyrif Confirmation OR Manual Actions */}
+              {activeResult.autoLoggedType ? (
+                <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)] space-y-1">
+                  <p className="font-semibold text-[var(--accent)]">
+                    Setoran Diterima Musyrif AI &amp; Otomatis Tercatat
+                  </p>
+                  <p className="text-[var(--text-secondary)]">
+                    Tersimpan otomatis ke Riwayat sebagai{' '}
+                    <strong>
+                      {activeResult.autoLoggedType === 'hafalan_baru'
+                        ? 'Hafalan Baru'
+                        : 'Murojaah'}
+                    </strong>
+                    {activeResult.autoMarkedSurah
+                      ? ` · Surat ${activeResult.surahName} otomatis ditandai terhafal.`
+                      : '.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--border-hairline)]">
                   <button
                     type="button"
-                    onClick={() => onToggleResolveCheck(activeResult.id)}
-                    className="px-3.5 min-h-[40px] rounded-xl border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+                    onClick={() => void handleSaveAsSession(activeResult, 'murojaah')}
+                    className="px-3.5 min-h-[40px] rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-medium hover:opacity-90 whitespace-nowrap"
                   >
-                    {activeResult.resolved ? 'Buka Tanda Perlu Ulang' : 'Tandai Sudah Diperbaiki'}
+                    Simpan sebagai Murojaah
                   </button>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveAsSession(activeResult, 'hafalan_baru')}
+                    className="px-3.5 min-h-[40px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap"
+                  >
+                    Simpan sebagai Hafalan Baru
+                  </button>
+                  {activeResult.daftarKesalahan.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleResolveCheck(activeResult.id)}
+                      className="px-3.5 min-h-[40px] rounded-xl border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+                    >
+                      {activeResult.resolved ? 'Buka Tanda Perlu Ulang' : 'Tandai Sudah Diperbaiki'}
+                    </button>
+                  )}
+                </div>
+              )}
 
-              {savedNotice && (
+              {savedNotice && !activeResult.autoLoggedType && (
                 <p role="status" className="text-xs font-medium text-[var(--accent)]">
                   {savedNotice}
                 </p>

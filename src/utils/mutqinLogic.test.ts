@@ -10,6 +10,7 @@ import {
   calculateStreakDays,
   calculateWeeklyTargetProgress,
   countUnresolvedRecitationMistakes,
+  evaluateMusyrifAutoLog,
   findMutasyabihatForTargetSurah,
   formatLocalDateKey,
   sanitizeSessionLogInput,
@@ -236,3 +237,36 @@ test('countUnresolvedRecitationMistakes counts only unresolved checks with mista
 
   assert.equal(suggestNextTargetSurahId([1, 67]), 68);
 });
+
+test('evaluateMusyrifAutoLog auto-logs clean recitation and rejects when mistakes exist', () => {
+  const cleanFull = evaluateMusyrifAutoLog({
+    surahId: 112, // Al-Ikhlas (4 ayahs)
+    ayahFrom: 1,
+    ayahTo: 4,
+    skorKelancaran: 97,
+    status: 'mutqin',
+    mistakesCount: 0,
+    sessionType: 'hafalan_baru',
+    autoRecordEnabled: true,
+  });
+  assert.equal(cleanFull.passed, true);
+  assert.equal(cleanFull.shouldAutoLog, true);
+  assert.equal(cleanFull.quality, 'mutqin');
+  assert.equal(cleanFull.markSurahMemorized, true);
+  assert.ok(cleanFull.pagesEstimate >= 0.25);
+
+  const withMistake = evaluateMusyrifAutoLog({
+    surahId: 112,
+    ayahFrom: 1,
+    ayahTo: 4,
+    skorKelancaran: 88,
+    status: 'perlu_perbaikan',
+    mistakesCount: 1,
+    sessionType: 'murojaah',
+    autoRecordEnabled: true,
+  });
+  assert.equal(withMistake.passed, false);
+  assert.equal(withMistake.shouldAutoLog, false);
+  assert.equal(withMistake.markSurahMemorized, false);
+});
+

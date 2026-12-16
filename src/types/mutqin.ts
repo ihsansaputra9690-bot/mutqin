@@ -91,6 +91,8 @@ export interface RecitationCheckResult {
   daftarKesalahan: RecitationMistake[];
   createdAtMs: number;
   resolved: boolean;
+  autoLoggedType?: SessionType;
+  autoMarkedSurah?: boolean;
 }
 
 export type MutasyabihatCategory =

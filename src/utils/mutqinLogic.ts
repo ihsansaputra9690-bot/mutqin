@@ -518,3 +518,60 @@ export function suggestNextTargetSurahId(memorizedSurahIds: number[]): number {
   return firstUnmemorized ? firstUnmemorized.id : 67;
 }
 
+export interface MusyrifAutoLogDecision {
+  passed: boolean;
+  shouldAutoLog: boolean;
+  quality: import('../types/mutqin').SessionQuality;
+  pagesEstimate: number;
+  markSurahMemorized: boolean;
+}
+
+/**
+ * Evaluates whether a Musyrif AI recitation check passed cleanly enough
+ * to automatically record a session log (0 mistakes & score >= 90).
+ */
+export function evaluateMusyrifAutoLog(params: {
+  surahId: number;
+  ayahFrom: number;
+  ayahTo: number;
+  skorKelancaran: number;
+  status: 'mutqin' | 'lancar' | 'perlu_perbaikan';
+  mistakesCount: number;
+  sessionType: import('../types/mutqin').SessionType;
+  autoRecordEnabled: boolean;
+}): MusyrifAutoLogDecision {
+  const surah = getSurahById(params.surahId);
+  const clampedFrom = Math.max(1, Math.min(surah.ayahs, Math.floor(params.ayahFrom)));
+  const clampedTo = Math.max(clampedFrom, Math.min(surah.ayahs, Math.floor(params.ayahTo)));
+  const fraction = (clampedTo - clampedFrom + 1) / Math.max(1, surah.ayahs);
+  const pagesEstimate = Math.min(
+    20,
+    Math.max(0.25, Math.round(fraction * surah.pages * 4) / 4)
+  );
+
+  const passed =
+    params.mistakesCount === 0 &&
+    params.skorKelancaran >= 90 &&
+    (params.status === 'mutqin' || params.status === 'lancar');
+
+  const quality: import('../types/mutqin').SessionQuality =
+    params.mistakesCount === 0 && params.skorKelancaran >= 95
+      ? 'mutqin'
+      : params.mistakesCount <= 1
+        ? 'lancar'
+        : 'perlu_ulang';
+
+  const isFullSurah = clampedFrom === 1 && clampedTo >= surah.ayahs;
+  const markSurahMemorized =
+    passed && params.sessionType === 'hafalan_baru' && isFullSurah;
+
+  return {
+    passed,
+    shouldAutoLog: params.autoRecordEnabled && passed,
+    quality,
+    pagesEstimate,
+    markSurahMemorized,
+  };
+}
+
+

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 import {
   createCloudSessionLog,
   deleteCloudSessionLog,
@@ -110,6 +111,7 @@ function MutqinApp() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [cloudError, setCloudError] = useState<string>('');
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string>('');
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [modalInitialType, setModalInitialType] = useState<SessionType>('murojaah');
   const [editingLog, setEditingLog] = useState<SessionLog | null>(null);
@@ -227,17 +229,45 @@ function MutqinApp() {
 
   const handleSignInGoogle = useCallback(async () => {
     setCloudError('');
+    setUnauthorizedHost('');
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setCloudError(
-        err instanceof Error ? err.message : 'Proses masuk Google dibatalkan.'
-      );
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      const rawMessage = err instanceof Error ? err.message : String(err);
+
+      if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setUnauthorizedHost(host);
+        setCloudError(
+          `Domain "${host || 'ini'}" belum diizinkan untuk login Google di Firebase Authentication. Tambahkan domain tersebut di Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+        return;
+      }
+      if (code === 'auth/popup-blocked' || rawMessage.includes('auth/popup-blocked')) {
+        setCloudError(
+          'Jendela popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu klik Masuk Google lagi.'
+        );
+        return;
+      }
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        rawMessage.includes('popup-closed-by-user')
+      ) {
+        setCloudError('Jendela login Google ditutup sebelum selesai. Silakan coba lagi.');
+        return;
+      }
+      setCloudError(rawMessage || 'Proses masuk Google dibatalkan.');
     }
   }, []);
 
   const handleSignOut = useCallback(async () => {
     setCloudError('');
+    setUnauthorizedHost('');
     await signOut(auth);
   }, []);
 
@@ -395,13 +425,33 @@ function MutqinApp() {
       {cloudError && (
         <div
           role="alert"
-          className="mb-6 rounded-xl border border-[var(--danger)]/40 bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--danger)] flex items-center justify-between gap-4"
+          className="mb-6 rounded-xl border border-[var(--danger)]/40 bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--danger)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <span>Sinkronisasi cloud: {cloudError}</span>
+          <div className="space-y-1.5">
+            <p className="leading-relaxed">Sinkronisasi cloud: {cloudError}</p>
+            {unauthorizedHost && (
+              <div className="flex flex-wrap items-center gap-3">
+                <code className="rounded bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-mono-num text-[var(--text-primary)]">
+                  {unauthorizedHost}
+                </code>
+                <a
+                  href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline text-[var(--accent)] hover:opacity-80"
+                >
+                  Buka Authorized Domains di Firebase Console
+                </a>
+              </div>
+            )}
+          </div>
           <button
             type="button"
-            onClick={() => setCloudError('')}
-            className="font-semibold underline shrink-0"
+            onClick={() => {
+              setCloudError('');
+              setUnauthorizedHost('');
+            }}
+            className="font-semibold underline shrink-0 self-end sm:self-center"
           >
             Tutup
           </button>
