@@ -68,10 +68,19 @@ async function startServer() {
             next();
             return;
           }
-          const patched = transformed.code.replace(
-            /\btransport\.connect\(createHMRHandler\(handleMessage\)\);/,
-            '/* HMR WebSocket disabled */'
-          );
+          const patched = transformed.code
+            .replace(
+              /\btransport\.connect\(createHMRHandler\(handleMessage\)\);/,
+              '/* HMR WebSocket disabled */'
+            )
+            .replace(
+              /throw new SendBeforeConnectError\((["'])send was called before connect\1\)/,
+              'return'
+            )
+            .replace(
+              /throw new SendBeforeConnectError\((["'])invoke was called before connect\1\)/,
+              'return'
+            );
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
           res.send(patched);
         } catch (err) {
